@@ -70,6 +70,17 @@ describe('Safe Mode Guardrails', () => {
       });
     }
 
+    // Automation rules can send webhooks and emails, so they are blocked like create_webhook.
+    for (const name of ['create_automation_rule', 'update_automation_rule']) {
+      it(`blocks "${name}" (automation rules can send webhooks and emails)`, async () => {
+        const result = await handleToolCall(client, name, { account_id: ACCOUNT_ID });
+        expect(result.isError).toBe(true);
+        const text = (result.content[0] as { text: string }).text;
+        expect(text).toContain('MCP_SAFE_MODE');
+        expect(text).toContain(`"${name}"`);
+      });
+    }
+
     it('allows read-only tools while safe mode is on', async () => {
       const scope = nock(`${BASE_URL}/api/v1/accounts/${ACCOUNT_ID}`, {
         reqheaders: { api_access_token: API_TOKEN },

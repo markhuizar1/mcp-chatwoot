@@ -41,7 +41,7 @@ Two report tools use the Chatwoot v2 reports API.
 - Times are in seconds.`,
 
   'safe-mode': `MCP_READ_ONLY=true hides and blocks every write tool across buckets. Two additional safe-mode flags guard destructive operations.
-- MCP_SAFE_MODE=true blocks destructive tools: every delete_* tool (contact, message, team, label, webhook, company, automation rule, ...), merge_contacts, remove_* membership tools, create/update webhook, set_inbox_agent_bot, create/update/delete_dashboard_app, and update_agent_bot / enterprise_update_agent_bot when they set a non-empty outgoing_url. Editing a bot's name/description, clearing its outgoing_url and remove_inbox_agent_bot stay available. Blocked calls return a "blocked by safe mode" error; do not retry them.
+- MCP_SAFE_MODE=true blocks destructive tools: every delete_* tool (contact, message, team, label, webhook, company, automation rule, ...), merge_contacts, remove_* membership tools, create/update webhook, create/update automation rule (they can send webhooks and emails), set_inbox_agent_bot, create/update/delete_dashboard_app, and update_agent_bot / enterprise_update_agent_bot when they set a non-empty outgoing_url. Editing a bot's name/description, clearing its outgoing_url and remove_inbox_agent_bot stay available. Blocked calls return a "blocked by safe mode" error; do not retry them.
 - MCP_PLATFORM_SAFE_MODE (default ON, disable with "false") blocks platform write/delete tools (create/update/delete accounts, users, agent bots, account users).
 - Enterprise and Help Center buckets have their own safe-mode checks under MCP_SAFE_MODE.
 - Read-only tools (list_*, get_*, filter_*, count_*) always work.

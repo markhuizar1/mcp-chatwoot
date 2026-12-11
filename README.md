@@ -28,7 +28,7 @@ MCP (Model Context Protocol) server for [Chatwoot](https://www.chatwoot.com/) â€
 
 | Bucket | Tools | Enable Flag | Auth | Safe Mode |
 |--------|------:|-------------|------|-----------|
-| **Core** | 115 | Always on | `CHATWOOT_API_TOKEN` | `MCP_SAFE_MODE` (30 blocked with the other buckets: 22 core); `MCP_READ_ONLY` (all writes) |
+| **Core** | 115 | Always on | `CHATWOOT_API_TOKEN` | `MCP_SAFE_MODE` (32 blocked with the other buckets: 24 core); `MCP_READ_ONLY` (all writes) |
 | **Public** | 12 | `MCP_ENABLE_PUBLIC_API=true` | `inbox_identifier` | N/A |
 | **Platform** | 17 | `MCP_ENABLE_PLATFORM_API=true` | `CHATWOOT_PLATFORM_API_TOKEN` | `MCP_PLATFORM_SAFE_MODE` (11 blocked) |
 | **Enterprise** | 8 | `MCP_ENABLE_ENTERPRISE=true` | `CHATWOOT_API_TOKEN` | `MCP_SAFE_MODE` (3 blocked) |
@@ -367,7 +367,7 @@ Every JSON tool response, in all buckets, passes through a sanitizer before it r
 
 ### Application API Safe Mode
 
-When `MCP_SAFE_MODE=true`, blocks the 18 existing destructive core tools plus 4 new ones (`set_inbox_agent_bot`, `create_dashboard_app`, `update_dashboard_app`, `delete_dashboard_app`) and 8 Enterprise/Help Center tools (30 total). The Platform bucket keeps its separate `MCP_PLATFORM_SAFE_MODE` policy (unchanged; `platform_create/update_agent_bot` also apply the private-URL guard). `update_agent_bot` and `enterprise_update_agent_bot` are blocked only when they set a non-empty `outgoing_url` (or avatar/type/config); changing name/description, clearing the URL and `remove_inbox_agent_bot` stay available so a bot that answers twice can be stopped. For every write in every bucket, use `MCP_READ_ONLY=true`. Recommended for production. See [docs/SCOPE.md](docs/SCOPE.md) for the full list.
+When `MCP_SAFE_MODE=true`, blocks the 18 existing destructive core tools, `create_automation_rule` and `update_automation_rule` (they can send webhooks and emails), plus 4 more (`set_inbox_agent_bot`, `create_dashboard_app`, `update_dashboard_app`, `delete_dashboard_app`) and 8 Enterprise/Help Center tools (32 total). The Platform bucket keeps its separate `MCP_PLATFORM_SAFE_MODE` policy (unchanged; `platform_create/update_agent_bot` also apply the private-URL guard). `update_agent_bot` and `enterprise_update_agent_bot` are blocked only when they set a non-empty `outgoing_url` (or avatar/type/config); changing name/description, clearing the URL and `remove_inbox_agent_bot` stay available so a bot that answers twice can be stopped. For every write in every bucket, use `MCP_READ_ONLY=true`. Recommended for production. See [docs/SCOPE.md](docs/SCOPE.md) for the full list.
 
 ### Platform API Safe Mode
 

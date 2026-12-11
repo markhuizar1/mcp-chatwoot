@@ -27,6 +27,9 @@ const DESTRUCTIVE_TOOLS = new Set([
   'merge_contacts',
   'create_webhook',
   'update_webhook',
+  // Automation rules can send webhooks and emails, the same kind of outbound effect as create_webhook.
+  'create_automation_rule',
+  'update_automation_rule',
   'delete_conversation_custom_attributes',
   'delete_company',
   'delete_company_custom_attributes',
