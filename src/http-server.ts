@@ -36,10 +36,10 @@ function sha256(value: string): Buffer {
   return crypto.createHash('sha256').update(value).digest();
 }
 
-function listen(server: HttpServer, port: number): Promise<void> {
+function listen(server: HttpServer, port: number, host?: string): Promise<void> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, () => {
+    server.listen(port, host, () => {
       server.off('error', reject);
       resolve();
     });
@@ -236,10 +236,12 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
   }, 60_000).unref();
 
   const httpServer = createHttpServer(app);
-  await listen(httpServer, serverConfig.port);
-  logger.info(`HTTP server listening on port ${serverConfig.port}`);
-  logger.info(`Health: http://localhost:${serverConfig.port}/health`);
-  logger.info(`MCP:    http://localhost:${serverConfig.port}/mcp`);
+  await listen(httpServer, serverConfig.port, serverConfig.host);
+  // 0.0.0.0 listens on every interface; the log shows localhost for it.
+  const logHost = serverConfig.host === '0.0.0.0' ? 'localhost' : serverConfig.host;
+  logger.info(`HTTP server listening on ${serverConfig.host}:${serverConfig.port}`);
+  logger.info(`Health: http://${logHost}:${serverConfig.port}/health`);
+  logger.info(`MCP:    http://${logHost}:${serverConfig.port}/mcp`);
   logger.info(`Tools:  ${gate.listTools().length} total`);
 
   let oauth: HttpServer | undefined;

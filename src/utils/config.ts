@@ -26,6 +26,8 @@ export interface ServerConfig {
   port: number;
   /** MCP_MAX_SESSIONS: maximum number of live HTTP sessions (default 50). */
   maxSessions: number;
+  /** MCP_HTTP_HOST: bind address of the main listener (default 0.0.0.0). */
+  host: string;
   authToken?: string;
   /** MCP_HTTP_ALLOW_NO_AUTH=true: allow HTTP mode without AUTH_TOKEN (explicit opt-in). */
   allowNoAuth: boolean;
@@ -80,6 +82,7 @@ export function getServerConfig(): ServerConfig {
     mode: (process.env.MCP_MODE as 'stdio' | 'http') || 'stdio',
     port: parseInt(process.env.PORT || '3000', 10),
     maxSessions: parsePositiveInt(process.env.MCP_MAX_SESSIONS, 50),
+    host: process.env.MCP_HTTP_HOST || '0.0.0.0',
     authToken: process.env.AUTH_TOKEN || undefined,
     allowNoAuth: process.env.MCP_HTTP_ALLOW_NO_AUTH === 'true',
     logLevel: process.env.LOG_LEVEL || 'info',

@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { startHttpServer } from '../src/http-server.js';
 import { CHATWOOT, base, clearOAuthEnv, mainRpc, MCP_HEADERS, setEnv } from './oauth/helpers.js';
@@ -109,5 +110,19 @@ describe('MCP_MAX_SESSIONS caps the number of sessions', () => {
     const second = await initialize(server);
     expect(second.status).toBe(200);
     await second.text();
+  });
+});
+
+describe('MCP_HTTP_HOST sets the bind address of the main listener', () => {
+  it('binds to the given host (127.0.0.1 is not reachable from other interfaces)', async () => {
+    env({ MCP_HTTP_HOST: '127.0.0.1' });
+    const server = await boot();
+    expect((server.address() as AddressInfo).address).toBe('127.0.0.1');
+  });
+
+  it('defaults to 0.0.0.0 when unset', async () => {
+    env();
+    const server = await boot();
+    expect((server.address() as AddressInfo).address).toBe('0.0.0.0');
   });
 });
