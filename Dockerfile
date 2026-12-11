@@ -1,4 +1,6 @@
-FROM node:22-alpine AS builder
+# The builder only produces platform-independent JavaScript: run it natively instead of under QEMU
+# (emulated arm64 npm ci hangs past the CI timeout).
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 
 WORKDIR /app
 

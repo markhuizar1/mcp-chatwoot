@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const text = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const [builder, runtime] = text.split(/\n(?=FROM )/);
+// Comments before the first FROM form their own chunk: keep only the stages.
+const [builder, runtime] = text.split(/\n(?=FROM )/).filter((stage) => stage.startsWith('FROM '));
 
 describe('Dockerfile', () => {
   it('uses npm ci in both stages and never npm install', () => {
