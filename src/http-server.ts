@@ -98,7 +98,11 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
   // Auth middleware for the MCP endpoint: the fixed AUTH_TOKEN only (JWTs are never accepted here)
   const expectedHash = serverConfig.authToken ? sha256(serverConfig.authToken) : undefined;
   // Brute-force limit: failed attempts (missing or invalid token) per client IP. Successful requests do not count.
-  const authFailures = createRateLimiter({ max: 20, windowMs: 60_000 });
+  // MCP_AUTH_FAIL_LIMIT=0 disables it (no limiter is created). Behind a reverse proxy every client shares the proxy IP.
+  const authFailures =
+    serverConfig.authFailLimit > 0
+      ? createRateLimiter({ max: serverConfig.authFailLimit, windowMs: 60_000 })
+      : undefined;
   function authMiddleware(
     req: express.Request,
     res: express.Response,
@@ -111,11 +115,13 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
 
     // Checked before the token, so a blocked IP gets no answer about its credentials.
     const clientKey = req.socket.remoteAddress ?? 'unknown';
-    const blocked = authFailures.peek(clientKey);
-    if (!blocked.allowed) {
-      res.setHeader('Retry-After', String(blocked.retryAfterSeconds));
-      res.status(429).json({ error: 'Too many requests' });
-      return;
+    if (authFailures) {
+      const blocked = authFailures.peek(clientKey);
+      if (!blocked.allowed) {
+        res.setHeader('Retry-After', String(blocked.retryAfterSeconds));
+        res.status(429).json({ error: 'Too many requests' });
+        return;
+      }
     }
 
     const authHeader = req.headers.authorization;
@@ -125,8 +131,8 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
       return;
     }
 
-    const failure = authFailures.hit(clientKey);
-    if (!failure.allowed) {
+    const failure = authFailures?.hit(clientKey);
+    if (failure && !failure.allowed) {
       res.setHeader('Retry-After', String(failure.retryAfterSeconds));
       res.status(429).json({ error: 'Too many requests' });
       return;

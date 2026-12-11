@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { request as httpRequest, type Server } from 'node:http';
 import { createRateLimiter } from '../src/oauth/rate-limit.js';
 import { startHttpServer } from '../src/http-server.js';
+import { getServerConfig } from '../src/utils/config.js';
 import { CHATWOOT, base, clearOAuthEnv, MCP_HEADERS, setEnv } from './oauth/helpers.js';
 
 const AUTH = 'auth-rate-test-secret';
@@ -85,6 +86,39 @@ describe('brute-force limit on the main listener', () => {
     for (let i = 0; i < 25; i += 1) await post(server, '127.0.0.1', 'Bearer wrong');
     const other = await post(server, '127.0.0.2', `Bearer ${AUTH}`);
     expect(other.status).toBe(200);
+  });
+});
+
+describe('MCP_AUTH_FAIL_LIMIT', () => {
+  it('parses to 20 by default, keeps 0, and falls back to 20 for invalid or negative values', () => {
+    const cases: Array<[string | undefined, number]> = [
+      [undefined, 20], ['', 20], ['0', 0], ['3', 3], ['-1', 20], ['abc', 20], ['1.5', 20],
+    ];
+    for (const [raw, expected] of cases) {
+      const undo = setEnv({ MCP_AUTH_FAIL_LIMIT: raw });
+      expect(getServerConfig().authFailLimit, `input ${String(raw)}`).toBe(expected);
+      undo();
+    }
+  });
+
+  it('0 disables the lockout: 25 bad attempts all get 401, never 429', async () => {
+    env({ MCP_AUTH_FAIL_LIMIT: '0' });
+    const server = await boot();
+    for (let i = 0; i < 25; i += 1) {
+      const wrong = await post(server, '127.0.0.1', 'Bearer wrong');
+      expect(wrong.status).toBe(401);
+    }
+    const valid = await post(server, '127.0.0.1', `Bearer ${AUTH}`);
+    expect(valid.status).toBe(200);
+  });
+
+  it('a custom limit of 3: the 4th bad attempt from one IP gets 429', async () => {
+    env({ MCP_AUTH_FAIL_LIMIT: '3' });
+    const server = await boot();
+    for (let i = 0; i < 3; i += 1) {
+      expect((await post(server, '127.0.0.1', 'Bearer wrong')).status).toBe(401);
+    }
+    expect((await post(server, '127.0.0.1', 'Bearer wrong')).status).toBe(429);
   });
 });
 

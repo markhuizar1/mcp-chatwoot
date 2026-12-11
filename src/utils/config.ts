@@ -26,6 +26,8 @@ export interface ServerConfig {
   port: number;
   /** MCP_MAX_SESSIONS: maximum number of live HTTP sessions (default 50). */
   maxSessions: number;
+  /** MCP_AUTH_FAIL_LIMIT: failed auth attempts per client IP per 60 s before 429 (default 20; 0 disables). */
+  authFailLimit: number;
   /** MCP_HTTP_HOST: bind address of the main listener (default 0.0.0.0). */
   host: string;
   authToken?: string;
@@ -77,11 +79,18 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return raw && Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
+/** Returns the value when it is an integer >= 0 (0 is valid), otherwise the fallback. */
+function parseNonNegativeInt(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return raw && Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
 export function getServerConfig(): ServerConfig {
   return {
     mode: (process.env.MCP_MODE as 'stdio' | 'http') || 'stdio',
     port: parseInt(process.env.PORT || '3000', 10),
     maxSessions: parsePositiveInt(process.env.MCP_MAX_SESSIONS, 50),
+    authFailLimit: parseNonNegativeInt(process.env.MCP_AUTH_FAIL_LIMIT, 20),
     host: process.env.MCP_HTTP_HOST || '0.0.0.0',
     authToken: process.env.AUTH_TOKEN || undefined,
     allowNoAuth: process.env.MCP_HTTP_ALLOW_NO_AUTH === 'true',
