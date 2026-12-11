@@ -10,6 +10,7 @@ import { createToolRegistry } from './tools/registry.js';
 import { createMcpServer, createToolGate } from './tools/gate.js';
 import { loadOAuthConfig, type OAuthConfig } from './oauth/config.js';
 import { createOAuthServer, type OAuthListenerOptions } from './oauth/listener.js';
+import { createRateLimiter } from './oauth/rate-limit.js';
 
 const SESSION_TIMEOUT = 5 * 60 * 1000;
 
@@ -96,6 +97,8 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
 
   // Auth middleware for the MCP endpoint: the fixed AUTH_TOKEN only (JWTs are never accepted here)
   const expectedHash = serverConfig.authToken ? sha256(serverConfig.authToken) : undefined;
+  // Brute-force limit: failed attempts (missing or invalid token) per client IP. Successful requests do not count.
+  const authFailures = createRateLimiter({ max: 20, windowMs: 60_000 });
   function authMiddleware(
     req: express.Request,
     res: express.Response,
@@ -106,18 +109,33 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
       return;
     }
 
+    // Checked before the token, so a blocked IP gets no answer about its credentials.
+    const clientKey = req.socket.remoteAddress ?? 'unknown';
+    const blocked = authFailures.peek(clientKey);
+    if (!blocked.allowed) {
+      res.setHeader('Retry-After', String(blocked.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many requests' });
+      return;
+    }
+
     const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith('Bearer ')) {
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+    if (token !== undefined && crypto.timingSafeEqual(sha256(token), expectedHash)) {
+      next();
+      return;
+    }
+
+    const failure = authFailures.hit(clientKey);
+    if (!failure.allowed) {
+      res.setHeader('Retry-After', String(failure.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many requests' });
+      return;
+    }
+    if (token === undefined) {
       res.status(401).json({ error: 'Missing Bearer token' });
       return;
     }
-
-    if (!crypto.timingSafeEqual(sha256(authHeader.slice(7)), expectedHash)) {
-      res.status(401).json({ error: 'Invalid token' });
-      return;
-    }
-
-    next();
+    res.status(401).json({ error: 'Invalid token' });
   }
 
   // Health check
