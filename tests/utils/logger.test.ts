@@ -34,6 +34,26 @@ describe('logger', () => {
     expect(captured().length).toBeLessThan(700);
   });
 
+  it('an invalid LOG_LEVEL falls back to info instead of silencing everything', async () => {
+    const saved = process.env.LOG_LEVEL;
+    process.env.LOG_LEVEL = 'verbose';
+    vi.resetModules();
+    try {
+      const fresh = await import('../../src/utils/logger.js');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      fresh.logger.debug('debug line');
+      fresh.logger.info('info line');
+      fresh.logger.error('error line');
+      expect(captured()).not.toContain('debug line');
+      expect(captured()).toContain('info line');
+      expect(captured()).toContain('error line');
+    } finally {
+      if (saved === undefined) delete process.env.LOG_LEVEL;
+      else process.env.LOG_LEVEL = saved;
+      vi.resetModules();
+    }
+  });
+
   it('serializes plain data as before', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     logger.error('plain', { a: 1 });

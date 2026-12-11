@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import { ChatwootConfig } from '../utils/config.js';
-import { logger } from '../utils/logger.js';
+import { logger, pathOnly } from '../utils/logger.js';
 import { assertPathId, attachPathGuard, pathSegment } from './path-guard.js';
 import { attachmentOrigins, downloadAttachmentBytes } from '../utils/attachment-download.js';
 import { assertOutgoingUrl } from '../utils/url-guard.js';
@@ -14,7 +14,7 @@ function attachErrorInterceptor(instance: AxiosInstance): void {
       const message = (data?.message as string) || (data?.error as string) || error.message;
 
       logger.error(`Chatwoot API error: ${status} ${message}`, {
-        url: error.config?.url,
+        url: pathOnly(error.config?.url),
         method: error.config?.method,
       });
 

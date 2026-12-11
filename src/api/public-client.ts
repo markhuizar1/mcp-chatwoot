@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
-import { logger } from '../utils/logger.js';
+import { logger, pathOnly } from '../utils/logger.js';
 import { attachPathGuard, pathSegment } from './path-guard.js';
 
 export class ChatwootPublicClient {
@@ -25,7 +25,7 @@ export class ChatwootPublicClient {
         const data = error.response?.data as Record<string, unknown> | undefined;
         const message = (data?.message as string) || (data?.error as string) || error.message;
         logger.error(`Public API error: ${status} ${message}`, {
-          url: error.config?.url,
+          url: pathOnly(error.config?.url),
           method: error.config?.method,
         });
         throw new PublicApiError(status || 500, message, data);
