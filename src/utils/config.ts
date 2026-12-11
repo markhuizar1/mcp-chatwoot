@@ -24,6 +24,8 @@ export interface BucketConfig {
 export interface ServerConfig {
   mode: 'stdio' | 'http';
   port: number;
+  /** MCP_MAX_SESSIONS: maximum number of live HTTP sessions (default 50). */
+  maxSessions: number;
   authToken?: string;
   /** MCP_HTTP_ALLOW_NO_AUTH=true: allow HTTP mode without AUTH_TOKEN (explicit opt-in). */
   allowNoAuth: boolean;
@@ -67,10 +69,17 @@ export function getBucketConfig(): BucketConfig {
   };
 }
 
+/** Returns the value when it is a positive integer, otherwise the fallback. */
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return raw && Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 export function getServerConfig(): ServerConfig {
   return {
     mode: (process.env.MCP_MODE as 'stdio' | 'http') || 'stdio',
     port: parseInt(process.env.PORT || '3000', 10),
+    maxSessions: parsePositiveInt(process.env.MCP_MAX_SESSIONS, 50),
     authToken: process.env.AUTH_TOKEN || undefined,
     allowNoAuth: process.env.MCP_HTTP_ALLOW_NO_AUTH === 'true',
     logLevel: process.env.LOG_LEVEL || 'info',
