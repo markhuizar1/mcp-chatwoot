@@ -4,7 +4,7 @@ import { logger } from '../utils/logger.js';
 import { sanitizeResponse } from '../utils/sanitize.js';
 import { responseView, type SummaryView } from '../utils/views.js';
 import { handleDiagnosticTool, webhookPresence } from './diagnostics.js';
-import { isWriteTool } from '../oauth/audit.js';
+import { readOnlyDenial } from './read-only.js';
 import { agentBotUpdateAllowedInSafeMode } from './safe-mode.js';
 import { handleGuideTool } from './guides.js';
 import { handleAggregateTool } from './aggregates.js';
@@ -85,7 +85,8 @@ export async function handleToolCall(
   args: ToolArgs,
 ): Promise<CallToolResult> {
   try {
-    if (process.env.MCP_READ_ONLY === 'true' && isWriteTool(toolName)) return textResult('Blocked by MCP_READ_ONLY: write tools are disabled.', true);
+    const denied = readOnlyDenial(toolName, args);
+    if (denied) return textResult(denied, true);
     if (process.env.MCP_SAFE_MODE === 'true' && (DESTRUCTIVE_TOOLS.has(toolName) || (toolName === 'update_agent_bot' && !agentBotUpdateAllowedInSafeMode(args)))) {
       logger.warn(`Safe mode blocked: ${toolName}`);
       return textResult(

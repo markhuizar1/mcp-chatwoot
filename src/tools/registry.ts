@@ -1,4 +1,4 @@
-import { isWriteTool } from '../oauth/audit.js';
+import { assertWriteAllowlist, readOnlyDenial } from './read-only.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { ChatwootClient } from '../api/client.js';
 import { ChatwootPublicClient } from '../api/public-client.js';
@@ -76,6 +76,7 @@ export function createToolRegistry(): ToolRegistry {
   }
 
   const names = new Set(tools.map((t) => t.name));
+  assertWriteAllowlist(names);
   const publicNames = new Set(publicTools.map((t) => t.name));
   const platformNames = new Set(platformTools.map((t) => t.name));
   const enterpriseNames = new Set(enterpriseTools.map((t) => t.name));
@@ -97,7 +98,8 @@ export function createToolRegistry(): ToolRegistry {
     },
 
     async execute(name, args) {
-      if (process.env.MCP_READ_ONLY === 'true' && isWriteTool(name)) return errorText('Blocked by MCP_READ_ONLY: write tools are disabled.');
+      const denied = readOnlyDenial(name, args);
+      if (denied) return errorText(denied);
       if (!names.has(name)) return errorText(this.unavailableMessage(name));
       if (publicNames.has(name)) return handlePublicToolCall(publicClient!, name, args);
       if (platformNames.has(name)) {

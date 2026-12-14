@@ -252,6 +252,7 @@ claude mcp add --transport http chatwoot https://your-host/mcp \
 | `OAUTH_*` | No | — | Optional OAuth listener for claude.ai / ChatGPT, see [OAuth listener](#oauth-listener-claudeai--chatgpt) |
 | `LOG_LEVEL` | No | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `MCP_READ_ONLY` | No | `false` | Hide and block every write tool in every bucket |
+| `MCP_WRITE_ALLOWLIST` | No | unset | Comma-separated write tools that stay visible and callable while `MCP_READ_ONLY=true`, e.g. `send_message,update_contact`. Other writes stay hidden and blocked, and `MCP_SAFE_MODE` still applies. An unknown or disabled tool name stops the server at startup. With `send_message` listed, read-only mode accepts only `message_type` `outgoing` (no incoming messages). The server cannot check human approval: the MCP client must ask the user before each call, so do not choose "always allow" |
 | `MCP_ATTACHMENTS_DIR` | No | unset (disabled) | Canonical dedicated local directory. Files live in one subdirectory per Chatwoot account (`<dir>/<account_id>/`, created `0700` on download); download and send only touch the subdirectory of the call's account, direct child files only |
 | `MCP_ATTACHMENT_MAX_BYTES` | No | `10485760` | Attachment cap, 1..104857600 bytes |
 | `MCP_ATTACHMENT_PUBLIC_ORIGIN` | No | unset | Origin Chatwoot uses in the links it generates (e.g. `https://chat.example.com`) when `CHATWOOT_BASE_URL` is an internal URL such as `http://chatwoot-web:3000`. A download link pointing to it is requested against `CHATWOOT_BASE_URL` |

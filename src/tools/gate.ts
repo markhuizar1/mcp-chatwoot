@@ -7,7 +7,8 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { logger } from '../utils/logger.js';
 import { SERVER_VERSION } from '../utils/version.js';
-import { isWriteTool, safeToolName } from '../oauth/audit.js';
+import { safeToolName } from '../oauth/audit.js';
+import { isBlockedByReadOnly, readOnlyDenial } from './read-only.js';
 import { validateToolArgs } from './input-guard.js';
 import type { ToolRegistry } from './registry.js';
 
@@ -57,7 +58,7 @@ export function createToolGate(registry: ToolRegistry, options: GateOptions = {}
   const { allowedTools, hooks } = options;
   const effective = new Map<string, Tool>();
   for (const tool of registry.tools) {
-    if (!(process.env.MCP_READ_ONLY === 'true' && isWriteTool(tool.name)) && (!allowedTools || allowedTools.has(tool.name))) effective.set(tool.name, tool);
+    if (!isBlockedByReadOnly(tool.name) && (!allowedTools || allowedTools.has(tool.name))) effective.set(tool.name, tool);
   }
   const listed = [...effective.values()];
 
@@ -65,9 +66,8 @@ export function createToolGate(registry: ToolRegistry, options: GateOptions = {}
     listTools: () => listed,
 
     async callTool(name, rawArgs) {
-      if (process.env.MCP_READ_ONLY === 'true' && isWriteTool(name)) {
-        return errorResult('Blocked by MCP_READ_ONLY: write tools are disabled.');
-      }
+      const denied = readOnlyDenial(name, rawArgs ?? {});
+      if (denied) return errorResult(denied);
       const tool = effective.get(name);
       if (!tool) {
         hooks?.onBlocked?.(name, 'not_allowed');
