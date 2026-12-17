@@ -245,12 +245,12 @@ claude mcp add --transport http chatwoot https://your-host/mcp \
 | `WHISPER_URL` | unset | Origin of the Whisper service, for example `http://whisper.example.com:9000`. Unset disables `transcribe_audio`. |
 | `WHISPER_TIMEOUT_MS` | `240000` | Per transcription request. |
 
-**Deploy.** Run `onerahmet/openai-whisper-asr-webservice` with the `faster_whisper` engine, the `small` model and CPU, in the same namespace as the MCP. Expose it only inside the cluster as a ClusterIP Service, keep a volume for the model cache, and add a NetworkPolicy that allows ingress only from the MCP pod on port 9000. Do not publish it. Then set `WHISPER_URL` to the service URL (for example `http://whisper.example.com:9000`).
+**Deploy.** Run `onerahmet/openai-whisper-asr-webservice` with the `faster_whisper` engine, the `small` model and CPU. Expose it only inside the cluster as a ClusterIP Service, keep a volume for the model cache, and add a NetworkPolicy that allows ingress only from the MCP pod on port 9000. Do not publish it. Then set `WHISPER_URL` to the service URL (for example `http://whisper.example.com:9000`).
 
 **Test.** Start the service locally and send a sample note:
 
 ```bash
-docker run -d --name whisper -p 9000:9000 \
+docker run -d --name whisper -p 127.0.0.1:9000:9000 \
   -e ASR_ENGINE=faster_whisper -e ASR_MODEL=small -e ASR_DEVICE=cpu \
   onerahmet/openai-whisper-asr-webservice:v2.0.1
 curl -F "audio_file=@nota.ogg" "http://localhost:9000/asr?task=transcribe&language=es&output=json"
