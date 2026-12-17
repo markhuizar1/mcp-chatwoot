@@ -27,7 +27,7 @@ export function safeToolName(name: string): string {
   return name.replace(/[^\w.-]/g, '?').slice(0, 100);
 }
 
-const READ_ONLY = /^(?:(?:public|platform|enterprise|helpcenter)_)?(?:list|get|search|filter|count)_|^chatwoot_health$/;
+const READ_ONLY = /^(?:(?:public|platform|enterprise|helpcenter)_)?(?:list|get|search|filter|count)_|^chatwoot_health$|^transcribe_audio$/;
 
 /** Anything that is not clearly a read is audited as a write (fail safe). */
 export function isWriteTool(name: string): boolean {

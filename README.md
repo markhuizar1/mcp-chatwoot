@@ -7,14 +7,14 @@
 [![Docker](https://img.shields.io/github/actions/workflow/status/serversmx/mcp-chatwoot/docker-publish.yml?label=docker&logo=docker)](https://github.com/serversmx/mcp-chatwoot/actions/workflows/docker-publish.yml)
 [![GHCR](https://img.shields.io/badge/ghcr.io-mcp--chatwoot-2496ED?logo=docker&logoColor=white)](https://github.com/serversmx/mcp-chatwoot/pkgs/container/mcp-chatwoot)
 [![MCP](https://img.shields.io/badge/MCP-compatible-8A2BE2)](https://modelcontextprotocol.io)
-[![Tools](https://img.shields.io/badge/tools-171-orange)](#buckets-overview)
+[![Tools](https://img.shields.io/badge/tools-173-orange)](#buckets-overview)
 [![Tests](https://img.shields.io/badge/tests-636%20total-success)](#development)
 
 MCP (Model Context Protocol) server for [Chatwoot](https://www.chatwoot.com/) — manage conversations, contacts, messages, agents, teams, and more through AI tools.
 
 ## Features
 
-- **171 tools** covering Chatwoot's Application, Public, Platform, Enterprise, and Help Center APIs
+- **173 tools** covering Chatwoot's Application, Public, Platform, Enterprise, and Help Center APIs
 - **Modular buckets**: Each API group is opt-in with environment flags
 - **Multi-account**: All tools accept an optional `account_id` to target any account
 - **Dual transport**: STDIO (Claude Desktop, Claude Code) and Streamable HTTP at `/mcp` (remote access)
@@ -28,13 +28,13 @@ MCP (Model Context Protocol) server for [Chatwoot](https://www.chatwoot.com/) �
 
 | Bucket | Tools | Enable Flag | Auth | Safe Mode |
 |--------|------:|-------------|------|-----------|
-| **Core** | 115 | Always on | `CHATWOOT_API_TOKEN` | `MCP_SAFE_MODE` (32 blocked with the other buckets: 24 core); `MCP_READ_ONLY` (all writes) |
+| **Core** | 117 | Always on | `CHATWOOT_API_TOKEN` | `MCP_SAFE_MODE` (32 blocked with the other buckets: 24 core); `MCP_READ_ONLY` (all writes) |
 | **Public** | 12 | `MCP_ENABLE_PUBLIC_API=true` | `inbox_identifier` | N/A |
 | **Platform** | 17 | `MCP_ENABLE_PLATFORM_API=true` | `CHATWOOT_PLATFORM_API_TOKEN` | `MCP_PLATFORM_SAFE_MODE` (11 blocked) |
 | **Enterprise** | 8 | `MCP_ENABLE_ENTERPRISE=true` | `CHATWOOT_API_TOKEN` | `MCP_SAFE_MODE` (3 blocked) |
 | **Help Center** | 19 | `MCP_ENABLE_HELP_CENTER=true` | `CHATWOOT_API_TOKEN` | `MCP_SAFE_MODE` (5 blocked) |
 
-### Core Tools (115 — always enabled)
+### Core Tools (117 — always enabled)
 
 | Category | Tools |
 |----------|-------|
@@ -235,6 +235,29 @@ claude mcp add --transport http chatwoot https://your-host/mcp \
 }
 ```
 
+## Attachments and voice notes
+
+`get_attachment` reads PDF text (flagged when the PDF has no text layer), spreadsheet rows (xlsx, xls, csv) and JPEG, PNG, GIF or WebP images. `transcribe_audio` sends a voice note to an internal Whisper service and returns the text, the language and the duration. Both take `conversation_id`, `message_id` and `attachment_id`. Files are fetched through their signed link without the API token and are never written to disk. Transcriptions are cached in memory per account, attachment and language, so they are lost on restart.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MCP_ATTACHMENT_MAX_BYTES` | `10485760` | Largest file read; bigger files are returned as a link (max `104857600`). |
+| `WHISPER_URL` | unset | Origin of the Whisper service, for example `http://whisper.example.com:9000`. Unset disables `transcribe_audio`. |
+| `WHISPER_TIMEOUT_MS` | `240000` | Per transcription request. |
+
+**Deploy.** Run `onerahmet/openai-whisper-asr-webservice` with the `faster_whisper` engine, the `small` model and CPU, in the same namespace as the MCP. Expose it only inside the cluster as a ClusterIP Service, keep a volume for the model cache, and add a NetworkPolicy that allows ingress only from the MCP pod on port 9000. Do not publish it. Then set `WHISPER_URL` to the service URL (for example `http://whisper.example.com:9000`).
+
+**Test.** Start the service locally and send a sample note:
+
+```bash
+docker run -d --name whisper -p 9000:9000 \
+  -e ASR_ENGINE=faster_whisper -e ASR_MODEL=small -e ASR_DEVICE=cpu \
+  onerahmet/openai-whisper-asr-webservice:v2.0.1
+curl -F "audio_file=@nota.ogg" "http://localhost:9000/asr?task=transcribe&language=es&output=json"
+```
+
+Then call `transcribe_audio` through the MCP with the IDs of a voice note in a test conversation. The file name sent to Whisper is neutral (`audio.<ext>`).
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
@@ -390,7 +413,7 @@ src/
 │   ├── platform-client.ts # Platform API client
 │   └── types.ts          # TypeScript interfaces
 ├── tools/
-│   ├── definitions.ts    # Core tool schemas (115 tools)
+│   ├── definitions.ts    # Core tool schemas (117 tools)
 │   ├── handlers.ts       # Core tool execution handlers
 │   ├── guides.ts         # get_guide usage guides
 │   ├── aggregates.ts     # count_conversations

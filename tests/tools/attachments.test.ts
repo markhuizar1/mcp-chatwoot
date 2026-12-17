@@ -59,7 +59,7 @@ afterEach(() => {
 describe('get_attachment: definition', () => {
   it('is a read tool, visible in the default tool list, with strict parameters', () => {
     expect(tools.map(t => t.name)).toContain('get_attachment');
-    expect(attachmentTools.map(t => t.name)).toEqual(['get_attachment']);
+    expect(attachmentTools.map(t => t.name)).toEqual(['get_attachment', 'transcribe_audio']);
     expect(readOnlyDenial('get_attachment', {})).toBeUndefined();
     const schema = attachmentTools[0].inputSchema as { required: string[]; additionalProperties: boolean; properties: Record<string, { minimum?: number; maximum?: number }> };
     expect(schema.required).toEqual(['conversation_id', 'message_id', 'attachment_id']);

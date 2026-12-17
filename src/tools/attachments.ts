@@ -3,6 +3,7 @@ import type { ChatwootClient } from '../api/client.js';
 import { attachmentLimit } from '../utils/attachments.js';
 import { extractContent, imageMimeType, type Extracted } from '../utils/attachment-content.js';
 import { sanitizeResponse } from '../utils/sanitize.js';
+import { assertWhisperConfigured, cachedTranscription, transcribe } from '../utils/whisper.js';
 import { validateToolArgs } from './input-guard.js';
 
 type Args = Record<string, unknown>;
@@ -42,6 +43,21 @@ export const attachmentTools: Tool[] = [{
       message_id: id('Message ID that carries the attachment'),
       attachment_id: id('Attachment ID'),
       max_rows: { type: 'integer', minimum: 1, maximum: 5000, default: DEFAULT_MAX_ROWS, description: 'Spreadsheets only: rows returned per sheet, header included (1-5000). The total is still reported.' },
+      account_id: id('Account ID; defaults to CHATWOOT_ACCOUNT_ID. Use get_profile to discover accounts.'),
+    },
+    required: ['conversation_id', 'message_id', 'attachment_id'],
+    additionalProperties: false,
+  },
+}, {
+  name: 'transcribe_audio',
+  description: 'Transcribe a voice note or audio attachment (identified by conversation, message and attachment ID) with the internal Whisper service (WHISPER_URL). Returns the text, the detected or requested language and the duration in seconds. Spanish by default; pass language "auto" to let Whisper detect it. Results are cached in memory per account, attachment and language, so a repeated call does not transcribe again (cached: true). The audio is sent to Whisper only, never to a third party. Read-only.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      conversation_id: id('Conversation ID'),
+      message_id: id('Message ID that carries the audio'),
+      attachment_id: id('Attachment ID of the audio'),
+      language: { type: 'string', default: 'es', description: 'Two- or three-letter language code (es, en, pt), or "auto" to detect it. Default es.' },
       account_id: id('Account ID; defaults to CHATWOOT_ACCOUNT_ID. Use get_profile to discover accounts.'),
     },
     required: ['conversation_id', 'message_id', 'attachment_id'],
@@ -113,6 +129,7 @@ export async function handleAttachmentTool(client: ChatwootClient, name: string,
   const checked = validateToolArgs(definition, args, { strict: true });
   if (!checked.ok) throw new Error(checked.message);
   const input = checked.args;
+  if (name === 'transcribe_audio') return transcribeResult(client, input);
   const ref = await findAttachment(client, input);
   const limit = attachmentLimit();
   const extension = extensionOf(ref);
@@ -182,4 +199,25 @@ function imageResult(bytes: Buffer, base: Obj, link: (reason: string) => CallToo
       jsonBlock({ ...base, kind: 'image', mime_type: mimeType }),
     ],
   };
+}
+
+/** Transcribes audio through Whisper. Order: configuration, attachment on this message, then the cache. */
+async function transcribeResult(client: ChatwootClient, input: Args): Promise<CallToolResult> {
+  assertWhisperConfigured();
+  const language = (input.language as string | undefined) ?? 'es';
+  if (language !== 'auto' && !/^[a-z]{2,3}$/.test(language)) throw new Error('Invalid language: use a two- or three-letter code, or auto.');
+  const ref = await findAttachment(client, input);
+  const extension = extensionOf(ref);
+  if (!isAudio(ref.fileType, extension)) throw new Error('Attachment is not audio.');
+  const limit = attachmentLimit();
+  if (ref.fileSize !== undefined && ref.fileSize > limit) throw new Error('Audio exceeds size limit.');
+  const account = (input.account_id as number | undefined) ?? client.currentAccountId;
+  if (account === undefined) throw new Error('account_id is required for transcription when CHATWOOT_ACCOUNT_ID is not set.');
+  // The neutral name is what Whisper sees; the original name never leaves the MCP.
+  const filename = AUDIO_EXTENSIONS.has(extension) ? `audio.${extension}` : 'audio';
+  const { result, cached } = await cachedTranscription(`${account}:${ref.id}:${language}`, async () => {
+    const bytes = await client.downloadAttachment(ref.dataUrl, limit);
+    return transcribe(bytes, filename, language);
+  });
+  return { content: [jsonBlock({ attachment_id: ref.id, message_id: input.message_id, ...result, cached })] };
 }

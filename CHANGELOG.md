@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `get_attachment`: reads PDF text (flagged when scanned), spreadsheet rows (xlsx, xls, csv), and JPEG/PNG/GIF/WebP images, with `max_rows` per sheet. Downloads use the signed link without the API token. Limits: `MCP_ATTACHMENT_MAX_BYTES`, 5 MB for images. Node 22 or later.
+- `transcribe_audio`: transcribes voice notes with an internal Whisper service (`WHISPER_URL`, `WHISPER_TIMEOUT_MS`). Spanish by default, `auto` to detect. In-memory cache per account, attachment and language. Read-only.
+
 ## [0.10.0] — 2026-12-03
 
 ### Added

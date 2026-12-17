@@ -13,7 +13,7 @@ Last updated: 2026-12-03
 | Tools (v0.4.0) | 68 |
 | Tools (v0.5.0) | 81 |
 | Tools (v0.8.0) | 100 |
-| Core tools (unreleased) | 115 |
+| Core tools (unreleased) | 117 |
 | Resources covered | 25 |
 | Endpoints excluded | ~11 (see Exclusions) |
 
