@@ -177,3 +177,67 @@ describe('get_attachment: credentials', () => {
     expect(JSON.stringify(seen)).not.toContain('test-token');
   });
 });
+
+describe('get_attachment: extensions, sniffing and audio', () => {
+  it('uses the MIME type detected from the bytes when the extension is wrong (.jpg that is PNG)', async () => {
+    mockMessage([att(5, 'foto.jpg', { file_type: 'image', file_size: PNG.length })]);
+    nock(base).get(dl('foto.jpg')).reply(200, PNG);
+    const result = await call('get_attachment', args());
+    expect(result.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+  });
+
+  it('returns the link (unsupported_type) when an image extension holds bytes that are not an image', async () => {
+    mockMessage([att(5, 'raro.png', { file_type: 'image', file_size: 20 })]);
+    nock(base).get(dl('raro.png')).reply(200, Buffer.from('definitely not an image'));
+    expect(text(await call('get_attachment', args()))).toMatchObject({ kind: 'link', reason: 'unsupported_type' });
+  });
+
+  it('treats an image file_type with no extension as an image candidate and sniffs it', async () => {
+    mockMessage([att(5, 'foto', { file_type: 'image', extension: null, file_size: PNG.length })]);
+    nock(base).get(dl('foto')).reply(200, PNG);
+    const result = await call('get_attachment', args());
+    expect(result.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+  });
+
+  it('sniffs a file with no extension anywhere: PDF bytes are extracted as a PDF', async () => {
+    mockMessage([att(5, 'documento', { file_type: 'file', extension: null })]);
+    nock(base).get(dl('documento')).reply(200, pdf('sniffed pdf text'));
+    const payload = text(await call('get_attachment', args()));
+    expect(payload).toMatchObject({ kind: 'pdf', extension: null });
+    expect(payload.extracted.text).toContain('sniffed pdf text');
+  });
+
+  it('returns the link for a file with no extension whose bytes are neither PDF nor image', async () => {
+    mockMessage([att(5, 'mystery', { file_type: 'file', extension: null })]);
+    nock(base).get(dl('mystery')).reply(200, Buffer.from('plain bytes'));
+    expect(text(await call('get_attachment', args()))).toMatchObject({ kind: 'link', reason: 'unsupported_type' });
+  });
+
+  it('returns an image found by sniffing that is over 5 MB as the link (image_too_large)', async () => {
+    mockMessage([att(5, 'sinext', { file_type: 'image', extension: null })]);
+    nock(base).get(dl('sinext')).reply(200, Buffer.concat([PNG, Buffer.alloc(6 * MB, 0)]));
+    expect(text(await call('get_attachment', args()))).toMatchObject({ kind: 'link', reason: 'image_too_large' });
+  });
+
+  it('returns a voice note as a link with a transcribe_audio hint, without downloading it', async () => {
+    mockMessage([att(5, 'nota.ogg', { file_type: 'audio', file_size: 1234 })]);
+    const payload = text(await call('get_attachment', args()));
+    expect(payload).toMatchObject({ kind: 'link', reason: 'unsupported_type', file_size: 1234 });
+    expect(payload.hint).toMatch(/transcribe_audio/);
+  });
+
+  it('does not download audio without an extension either', async () => {
+    mockMessage([att(5, 'nota', { file_type: 'audio', extension: null })]);
+    const result = await call('get_attachment', args());
+    expect(result.isError).not.toBe(true);
+    expect(text(result)).toMatchObject({ kind: 'link' });
+  });
+
+  it('rejects an .xlsx whose bytes are neither a zip nor an OLE file (HTML export renamed)', async () => {
+    mockMessage([att(5, 'datos.xlsx')]);
+    nock(base).get(dl('datos.xlsx')).reply(200, Buffer.from('<html><table><tr><td>1</td></tr></table></html>'));
+    const result = await call('get_attachment', args());
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).toContain('does not match its type (xlsx)');
+  });
+});

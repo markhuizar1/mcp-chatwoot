@@ -40,6 +40,57 @@ function workbook(sheets: Record<string, unknown[][]>, bookType: 'xlsx' | 'xls' 
   return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType }));
 }
 
+/** CRC-32 (IEEE) for zip entries. */
+function crc32(data: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let k = 0; k < 8; k++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** Zip archive with stored (uncompressed) entries, to hand-write xlsx parts. */
+function zipStored(files: Record<string, string>): Buffer {
+  const locals: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text, "utf8");
+    const nameBuf = Buffer.from(name, "utf8");
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(nameBuf.length, 26);
+    locals.push(local, nameBuf, data);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0); entry.writeUInt16LE(20, 4); entry.writeUInt16LE(20, 6); entry.writeUInt32LE(crc, 16);
+    entry.writeUInt32LE(data.length, 20); entry.writeUInt32LE(data.length, 24); entry.writeUInt16LE(nameBuf.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    central.push(entry, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(centralBuf.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralBuf, end]);
+}
+
+/** xlsx whose sheet declares the whole grid (A1:XFD1048576, as whole-column formatting does) but holds 3 rows. */
+function sparseXlsx(): Buffer {
+  const cell = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:XFD1048576"/><sheetData><row r="1">${cell("A1", "a")}${cell("B1", "b")}</row><row r="2">${cell("A2", "1")}${cell("B2", "2")}</row><row r="3">${cell("A3", "3")}${cell("B3", "4")}</row></sheetData></worksheet>`;
+  return zipStored({
+    "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    "_rels/.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Ancha" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/worksheets/sheet1.xml": sheet,
+  });
+}
+
 const excelSerial = (y: number, m: number, d: number) => (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000;
 const sheetOf = (result: Extracted, index = 0) => {
   if (result.kind !== 'spreadsheet') throw new Error('expected a spreadsheet');
@@ -150,6 +201,32 @@ describe('extractContent: spreadsheets', () => {
     const result = await extractContent('spreadsheet', workbook({ Largo: rows }), opts);
     expect(result.kind === 'spreadsheet' && result.truncated).toBe(true);
     expect(sheetOf(result).rows.length).toBeLessThan(2000);
+  });
+
+  it('ignores a declared range far larger than the data (whole-column formatting)', async () => {
+    const result = sheetOf(await extractContent('spreadsheet', sparseXlsx(), opts));
+    expect(result).toMatchObject({ name: 'Ancha', total_rows: 3, truncated: false });
+    expect(result.rows).toEqual([['a', 'b'], ['1', '2'], ['3', '4']]);
+  });
+
+  it('charges 3 characters of overhead per cell against the text budget', async () => {
+    // 1000 rows x 50 cells of one character: 1 + 3 per cell is over the 100000 budget, the bare text is not.
+    const rows = Array.from({ length: 1000 }, () => Array.from({ length: 50 }, () => 'a'));
+    const result = await extractContent('spreadsheet', workbook({ Ancho: rows }), opts);
+    expect(result.kind === 'spreadsheet' && result.truncated).toBe(true);
+    expect(sheetOf(result).rows.length).toBeLessThan(1000);
+  });
+
+  it('formats a date with a time part as yyyy-mm-dd hh:mm', async () => {
+    const serial = excelSerial(2026, 12, 16);
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([['Fecha'], ['x'], ['x']]);
+    ws.A2 = { t: 'n', v: serial, z: 'mm/dd/yy' };
+    ws.A3 = { t: 'n', v: serial + 0.5, z: 'dd/mm/yyyy hh:mm' };
+    XLSX.utils.book_append_sheet(wb, ws, 'Horas');
+    const result = sheetOf(await extractContent('spreadsheet', Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })), opts));
+    expect(result.rows[1][0]).toBe('2026-12-16');
+    expect(result.rows[2][0]).toBe('2026-12-16 12:00');
   });
 
   it('turns a corrupt workbook into a readable error', async () => {
