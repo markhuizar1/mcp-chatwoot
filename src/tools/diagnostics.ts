@@ -2,6 +2,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { ChatwootClient } from '../api/client.js';
 import { readAttachment, saveAttachment, attachmentPath, attachmentLimit } from '../utils/attachments.js';
 import { validateToolArgs } from './input-guard.js';
+import { findAttachment } from './attachments.js';
 
 type Args = Record<string, unknown>;
 type Obj = Record<string, unknown>;
@@ -209,15 +210,10 @@ export async function handleDiagnosticTool(client: ChatwootClient, name: string,
       const account = attachmentAccount(client, acct);
       await attachmentPath(args.path as string, account, true);
       const max = attachmentLimit();
-      const messageId = args.message_id as number;
-      if (messageId >= 2147483647) throw new Error('Message ID exceeds supported pagination cursor.');
-      const result = object(await client.listMessages(args.conversation_id as number, acct, { before: messageId + 1 }));
-      const message = Array.isArray(result.payload) ? result.payload.map(object).find(m => m.id === messageId) : undefined;
-      const attachment = Array.isArray(message?.attachments) ? message.attachments.map(object).find(a => a.id === args.attachment_id) : undefined;
-      if (!attachment || typeof attachment.data_url !== 'string') throw new Error('Attachment not found on this message.');
-      const bytes = await client.downloadAttachment(attachment.data_url, max);
+      const attachment = await findAttachment(client, args);
+      const bytes = await client.downloadAttachment(attachment.dataUrl, max);
       await saveAttachment(args.path as string, account, bytes);
-      return { success: true, message_id: messageId, attachment_id: args.attachment_id, bytes: bytes.length };
+      return { success: true, message_id: args.message_id, attachment_id: args.attachment_id, bytes: bytes.length };
     }
     case 'get_conversation_transcript': return transcript(client, args);
   }

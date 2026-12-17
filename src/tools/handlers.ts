@@ -8,6 +8,7 @@ import { readOnlyDenial } from './read-only.js';
 import { agentBotUpdateAllowedInSafeMode } from './safe-mode.js';
 import { handleGuideTool } from './guides.js';
 import { handleAggregateTool } from './aggregates.js';
+import { handleAttachmentTool } from './attachments.js';
 
 type ToolArgs = Record<string, unknown>;
 
@@ -929,6 +930,8 @@ async function dispatch(
     default: {
       const diagnostic = await handleDiagnosticTool(client, toolName, args);
       if (diagnostic) return jsonResult(diagnostic);
+      const attachment = await handleAttachmentTool(client, toolName, args);
+      if (attachment) return attachment;
       const guide = handleGuideTool(toolName, args);
       if (guide) return guide;
       const aggregate = await handleAggregateTool(client, toolName, args);

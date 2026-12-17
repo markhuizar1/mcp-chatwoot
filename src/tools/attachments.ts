@@ -1,0 +1,144 @@
+import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { ChatwootClient } from '../api/client.js';
+import { attachmentLimit } from '../utils/attachments.js';
+import { extractContent, imageMimeType, type Extracted } from '../utils/attachment-content.js';
+import { sanitizeResponse } from '../utils/sanitize.js';
+import { validateToolArgs } from './input-guard.js';
+
+type Args = Record<string, unknown>;
+type Obj = Record<string, unknown>;
+
+/** Images returned as image content must also fit this size (the MCP limit is the lower of the two). */
+const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_ROWS = 200;
+const SCANNED_WARNING = 'No text layer found: the PDF looks scanned. OCR is not supported; ask for a text copy or a photo of the page.';
+const SPREADSHEET_EXTENSIONS = new Set(['xlsx', 'xls', 'csv']);
+const IMAGE_MIME = new Map<string, string>([['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['png', 'image/png'], ['gif', 'image/gif'], ['webp', 'image/webp']]);
+
+export interface AttachmentRef {
+  id: number;
+  dataUrl: string;
+  fileType?: string;
+  extension?: string;
+  fileSize?: number;
+  fileName?: string;
+}
+
+const asObject = (value: unknown): Obj => (value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {});
+const id = (description: string) => ({ type: 'number', description });
+
+export const attachmentTools: Tool[] = [{
+  name: 'get_attachment',
+  description: 'Read the content of a message attachment (identified by conversation, message and attachment ID). PDF: extracted text per document, flagged as scanned when it has no text layer (OCR is not supported). Excel/CSV (xlsx, xls, csv): rows of each sheet as text, cut at max_rows per sheet (default 200); dates as yyyy-mm-dd, numbers as displayed. JPEG, PNG, GIF and WebP up to 5 MB: returned as an image. Other types, and files over MCP_ATTACHMENT_MAX_BYTES, are returned as the download link and size. The file is downloaded through its signed link without the API token and is not written to disk. Read-only.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      conversation_id: id('Conversation ID'),
+      message_id: id('Message ID that carries the attachment'),
+      attachment_id: id('Attachment ID'),
+      max_rows: { type: 'integer', minimum: 1, maximum: 5000, default: DEFAULT_MAX_ROWS, description: 'Spreadsheets only: rows returned per sheet, header included (1-5000). The total is still reported.' },
+      account_id: id('Account ID; defaults to CHATWOOT_ACCOUNT_ID. Use get_profile to discover accounts.'),
+    },
+    required: ['conversation_id', 'message_id', 'attachment_id'],
+    additionalProperties: false,
+  },
+}];
+
+/**
+ * Finds an attachment on a message through the conversation's messages (one request, the message
+ * and the one before it). Shared with download_message_attachment.
+ */
+export async function findAttachment(client: ChatwootClient, args: Args): Promise<AttachmentRef> {
+  const messageId = args.message_id as number;
+  if (messageId >= 2147483647) throw new Error('Message ID exceeds supported pagination cursor.');
+  const result = asObject(await client.listMessages(args.conversation_id as number, args.account_id as number | undefined, { before: messageId + 1 }));
+  const message = Array.isArray(result.payload) ? result.payload.map(asObject).find(m => m.id === messageId) : undefined;
+  const attachment = Array.isArray(message?.attachments) ? message.attachments.map(asObject).find(a => a.id === args.attachment_id) : undefined;
+  if (!attachment || typeof attachment.data_url !== 'string') throw new Error('Attachment not found on this message.');
+  return {
+    id: attachment.id as number,
+    dataUrl: attachment.data_url,
+    fileType: typeof attachment.file_type === 'string' ? attachment.file_type : undefined,
+    extension: typeof attachment.extension === 'string' ? attachment.extension : undefined,
+    fileSize: typeof attachment.file_size === 'number' ? attachment.file_size : undefined,
+    fileName: typeof attachment.file_name === 'string' ? attachment.file_name : undefined,
+  };
+}
+
+/** Extension from the metadata, else from the file name, else from the last path segment of the link. */
+function extensionOf(ref: AttachmentRef): string {
+  const fromMetadata = ref.extension?.trim().replace(/^\./, '').toLowerCase();
+  if (fromMetadata && /^[a-z0-9]+$/.test(fromMetadata)) return fromMetadata;
+  let fromLink: string | undefined;
+  try { fromLink = decodeURIComponent(new URL(ref.dataUrl, 'http://attachment.invalid').pathname.split('/').pop() ?? ''); } catch { fromLink = undefined; }
+  for (const name of [ref.fileName, fromLink]) {
+    const match = name ? /\.([a-z0-9]+)$/i.exec(name.trim()) : null;
+    if (match) return match[1].toLowerCase();
+  }
+  return '';
+}
+
+function jsonBlock(data: unknown): CallToolResult['content'][number] {
+  return { type: 'text', text: JSON.stringify(sanitizeResponse(data)) };
+}
+
+/** Downloads with a cap; a body over the cap is reported as undefined rather than as an error. */
+async function fetchWithin(client: ChatwootClient, ref: AttachmentRef, cap: number): Promise<Buffer | undefined> {
+  try {
+    return await client.downloadAttachment(ref.dataUrl, cap);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Attachment exceeds size limit.') return undefined;
+    throw error;
+  }
+}
+
+export async function handleAttachmentTool(client: ChatwootClient, name: string, args: Args): Promise<CallToolResult | undefined> {
+  const definition = attachmentTools.find(t => t.name === name);
+  if (!definition) return undefined;
+  const checked = validateToolArgs(definition, args, { strict: true });
+  if (!checked.ok) throw new Error(checked.message);
+  const input = checked.args;
+  const ref = await findAttachment(client, input);
+  const limit = attachmentLimit();
+  const extension = extensionOf(ref);
+  const base = {
+    attachment_id: ref.id,
+    message_id: input.message_id,
+    file_name: ref.fileName ?? null,
+    extension: extension || null,
+    file_size: ref.fileSize ?? null,
+  };
+  const link = (reason: string) => ({ content: [jsonBlock({ ...base, kind: 'link', reason, data_url: ref.dataUrl })] });
+  const mismatch = () => new Error(`Attachment content does not match its type (${extension}).`);
+
+  if (extension === 'pdf' || SPREADSHEET_EXTENSIONS.has(extension)) {
+    if (ref.fileSize !== undefined && ref.fileSize > limit) return link('exceeds_size_limit');
+    const bytes = await fetchWithin(client, ref, limit);
+    if (!bytes) return link('exceeds_size_limit');
+    if (extension === 'pdf' && !bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw mismatch();
+    const extracted: Extracted = await extractContent(extension === 'pdf' ? 'pdf' : 'spreadsheet', bytes, {
+      csv: extension === 'csv',
+      maxRows: (input.max_rows as number | undefined) ?? DEFAULT_MAX_ROWS,
+    });
+    const warning = extracted.kind === 'pdf' && extracted.scanned ? SCANNED_WARNING : undefined;
+    return { content: [jsonBlock({ ...base, kind: extracted.kind, extracted, ...(warning ? { warning } : {}) })] };
+  }
+
+  const expectedMime = IMAGE_MIME.get(extension);
+  if (expectedMime) {
+    const cap = Math.min(limit, IMAGE_MAX_BYTES);
+    const reason = limit < IMAGE_MAX_BYTES ? 'exceeds_size_limit' : 'image_too_large';
+    if (ref.fileSize !== undefined && ref.fileSize > cap) return link(reason);
+    const bytes = await fetchWithin(client, ref, cap);
+    if (!bytes) return link(reason);
+    if (imageMimeType(bytes) !== expectedMime) throw mismatch();
+    return {
+      content: [
+        { type: 'image', data: bytes.toString('base64'), mimeType: expectedMime },
+        jsonBlock({ ...base, kind: 'image' }),
+      ],
+    };
+  }
+
+  return link('unsupported_type');
+}

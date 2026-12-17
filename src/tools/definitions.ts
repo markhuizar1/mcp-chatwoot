@@ -2,6 +2,7 @@ import { annotateTools } from './annotations.js';
 import { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { guideTools } from './guides.js';
 import { diagnosticTools } from './diagnostics.js';
+import { attachmentTools } from './attachments.js';
 import { aggregateTools } from './aggregates.js';
 
 const accountIdProperty = {
@@ -1683,6 +1684,7 @@ export const tools: Tool[] = annotateTools([
     },
   },
   ...diagnosticTools,
+  ...attachmentTools,
   ...guideTools,
   ...aggregateTools,
 ]);
